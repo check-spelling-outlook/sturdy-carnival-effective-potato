@@ -64,7 +64,7 @@ on:
       - '**'
     tags-ignore:
       - '**'
-  pull_request_target:
+  pull_request:
     branches:
       - '**'
     types:
@@ -72,9 +72,6 @@ on:
       - 'opened'
       - 'reopened'
       - 'synchronize'
-  issue_comment:
-    types:
-      - 'created'
 
 permissions: {}
 
@@ -85,15 +82,10 @@ jobs:
       contents: read
       pull-requests: read
       actions: read
-      security-events: write
     outputs:
       followup: ${{ steps.spelling.outputs.followup }}
     runs-on: ubuntu-latest
     if: ${{ (contains(github.event_name, 'pull_request') && github.event.pull_request.state == 'open') || github.event_name == 'push' }}
-    concurrency:
-      group: spelling-${{ github.event.pull_request.number || github.ref }}
-      # note: If you use only_check_changed_files, you do not want cancel-in-progress
-      cancel-in-progress: true
     steps:
       - name: check-spelling
         id: spelling
@@ -108,8 +100,6 @@ jobs:
           use_magic_file: 1
           report-timing: 1
           warnings: bad-regex,binary-file,deprecated-feature,ignored-expect-variant,large-file,limited-references,no-newline-at-eof,noisy-file,non-alpha-in-dictionary,token-is-substring,unexpected-line-ending,whitespace-in-dictionary,minified-file,unsupported-configuration,no-files-to-check,unclosed-block-ignore-begin,unclosed-block-ignore-end
-          experimental_apply_changes_via_bot: 1
-          use_sarif: 1
           check-images: 1
           extra_dictionary_limit: 20
           allow-hunspell: false
@@ -126,61 +116,3 @@ jobs:
               ],
               "": []
             }
-
-  comment-push:
-    name: Report (Push)
-    # If your workflow isn't running on push, you can remove this job
-    runs-on: ubuntu-slim
-    needs: spelling
-    permissions:
-      actions: read
-      contents: write
-    if: (success() || failure()) && needs.spelling.outputs.followup && github.event_name == 'push'
-    steps:
-      - name: comment
-        uses: check-spelling/check-spelling@prerelease
-        with:
-          spell_check_this: check-spelling/spell-check-this@prerelease
-          task: ${{ needs.spelling.outputs.followup }}
-
-  comment-pr:
-    name: Report (PR)
-    # If you workflow isn't running on pull_request*, you can remove this job
-    runs-on: ubuntu-slim
-    needs: spelling
-    permissions:
-      actions: read
-      pull-requests: write
-    if: (success() || failure()) && needs.spelling.outputs.followup && contains(github.event_name, 'pull_request')
-    steps:
-      - name: comment
-        uses: check-spelling/check-spelling@prerelease
-        with:
-          spell_check_this: check-spelling/spell-check-this@prerelease
-          task: ${{ needs.spelling.outputs.followup }}
-          experimental_apply_changes_via_bot: 1
-
-  update:
-    name: Update PR
-    permissions:
-      contents: write
-      pull-requests: write
-      actions: read
-    runs-on: ubuntu-slim
-    if: ${{
-      github.event_name == 'issue_comment' &&
-      github.event.issue.pull_request &&
-      contains(github.event.comment.body, '@check-spelling-bot') &&
-      contains(github.event.comment.body, 'apply') &&
-      contains(github.event.comment.body, 'https://')
-      }}
-    concurrency:
-      group: spelling-update-${{ github.event.issue.number }}
-      cancel-in-progress: false
-    steps:
-      - name: apply spelling updates
-        uses: check-spelling/check-spelling@prerelease
-        with:
-          experimental_apply_changes_via_bot: 1
-          checkout: true
-          ssh_key: '${{ secrets.CHECK_SPELLING }}'
